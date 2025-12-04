@@ -1,0 +1,74 @@
+import hashlib
+import math
+import random
+import string
+
+
+class BloomFilter:
+    def __init__(self, m, k):
+        self.m = m                # number of bits
+        self.k = k                # number of hash functions
+        self.array = bytearray(m // 8 + 1)
+
+    # -------- Bit operations --------
+    def _set_bit(self, index):
+        byte_index = index // 8
+        bit_index = index % 8
+        self.array[byte_index] |= (1 << bit_index)
+
+    def _get_bit(self, index):
+        byte_index = index // 8
+        bit_index = index % 8
+        return (self.array[byte_index] >> bit_index) & 1
+
+    # -------- Double hashing using SHA-256 --------
+    def _hashes(self, item):
+        h = hashlib.sha256(item.encode()).digest()
+        h1 = int.from_bytes(h[:16], 'big')
+        h2 = int.from_bytes(h[16:], 'big')
+
+        for i in range(self.k):
+            yield (h1 + i * h2) % self.m
+
+    # -------- Add item --------
+    def add(self, item):
+        for pos in self._hashes(item):
+            self._set_bit(pos)
+
+    # -------- Check item --------
+    def check(self, item):
+        return all(self._get_bit(pos) for pos in self._hashes(item))
+def random_string(length=10):
+    return ''.join(random.choice(string.ascii_letters) for _ in range(length))
+
+
+def test_false_positive_rate(m, k, n=2000, test_count=5000):
+    bf = BloomFilter(m, k)
+
+    inserted = [random_string() for _ in range(n)]
+    for item in inserted:
+        bf.add(item)
+
+    false_positive = 0
+    not_inserted = [random_string() for _ in range(test_count)]
+
+    for item in not_inserted:
+        if bf.check(item):
+            false_positive += 1
+
+    observed_rate = false_positive / test_count
+    theoretical_rate = (1 - math.e ** (-k * n / m)) ** k
+
+    return observed_rate, theoretical_rate
+if __name__ == "__main__":
+    n = 2000     # items inserted
+    m_values = [5000, 8000, 12000, 16000, 20000] 
+
+    print("Load Factor (α) | Observed FP | Theoretical FP")
+
+    for m in m_values:
+        k = int((m/n) * math.log(2))  # optimal k
+        obs, theo = test_false_positive_rate(m, k, n)
+        alpha = n / m
+
+        print(f"{alpha:.2f}\t\t{obs:.4f}\t\t{theo:.4f}")
